@@ -1,0 +1,98 @@
+/* Theme with these custom properties, on :root or on .scroll-indicator-controller:
+ *   --esd-color             dot border, active dot and label colour   (default: tomato)
+ *   --esd-dot-background    inactive dot fill                         (default: rgba(0, 0, 0, 0.25))
+ *   --esd-active-border     active dot border                         (default: rgba(0, 0, 0, 0.25))
+ *   --esd-dot-size          dot diameter                              (default: 20px)
+ *   --esd-dot-gap           space between dots                        (default: 10px)
+ *   --esd-right             distance from the right edge              (default: 10px)
+ *   --esd-right-wide        distance from the right edge, 1025px+     (default: 20px)
+ *   --esd-label-font        label font family                         (default: arial, sans-serif)
+ *   --esd-label-size        label font size                           (default: 16px)
+ *   --esd-z-index           stacking order                            (default: 999)
+ *   --esd-transition        hover and active transition               (default: 0.4s ease)
+ */
+.scroll-indicator-controller {
+    --esd-offset-right: var(--esd-right, 10px);
+    position: fixed;
+    top: 50vh;
+    right: var(--esd-offset-right);
+    transform: translate(0, -50%);
+    z-index: var(--esd-z-index, 999);
+}
+
+@media (min-width: 1025px) {
+    .scroll-indicator-controller {
+        --esd-offset-right: var(--esd-right-wide, 20px);
+    }
+}
+
+/* dots for a scrolling container: positioned by easyScrollDots at the right of the container */
+.scroll-indicator-controller.indi-contained {
+    top: var(--esd-contained-top, 50vh);
+    right: calc(var(--esd-contained-right, 0px) + var(--esd-offset-right));
+}
+
+.scroll-indicator-controller > div {
+    position: relative;
+    width: var(--esd-dot-size, 20px);
+    height: var(--esd-dot-size, 20px);
+    margin: 0 0 var(--esd-dot-gap, 10px) 0;
+    border: 1px solid var(--esd-color, tomato);
+    border-radius: 50%;
+    background: var(--esd-dot-background, rgba(0, 0, 0, 0.25));
+    cursor: pointer;
+    transition: background var(--esd-transition, 0.4s ease);
+}
+
+.scroll-indicator-controller > div.active {
+    background: var(--esd-color, tomato);
+    border-color: var(--esd-active-border, rgba(0, 0, 0, 0.25));
+}
+
+.scroll-indicator-controller > div > span {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 8px);
+    width: 0;
+    overflow: hidden;
+    opacity: 0;
+    color: var(--esd-color, tomato);
+    font-family: var(--esd-label-font, arial, sans-serif);
+    font-size: var(--esd-label-size, 16px);
+    line-height: 17px;
+    white-space: nowrap;
+    transform: translateY(-50%) translateX(10px);
+    transition: all var(--esd-transition, 0.4s ease);
+}
+
+.scroll-indicator-controller > div > span::after {
+    content: "-----";
+    padding-left: 5px;
+    letter-spacing: -2px;
+    font-family: arial, sans-serif;
+    line-height: 14px;
+    vertical-align: text-top;
+}
+
+/* labels only on devices that can hover */
+@media (hover: none) {
+    .scroll-indicator-controller > div > span {
+        display: none;
+    }
+}
+
+@media (hover: hover) {
+    .scroll-indicator-controller > div:hover > span {
+        width: auto;
+        overflow: visible;
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .scroll-indicator-controller > div,
+    .scroll-indicator-controller > div > span {
+        transition: none;
+    }
+}

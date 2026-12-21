@@ -1,6 +1,32 @@
 # Changelog
 
-## 2.1.0
+## 3.0.0
+
+Pages that include the script with a `<script>` tag and call `easyScrollDots({...})` keep working. See "Breaking changes" if you used the LESS/SCSS files, the old globals, or override the default styles.
+
+### Added
+
+- **ESM and CommonJS builds and TypeScript types**, alongside the `<script>` tag build. All builds can be loaded from the jsDelivr CDN.
+- **`easyScrollDots()` returns an object** with `refresh()`, `destroy()`, `goTo(indexOrElement)`, `activeIndex` and `sections`.
+- **`onChange(index, section)` option**, called when the active dot changes.
+- **`container` option** for sections inside a scrolling element instead of the page. The dots sit at the container's right edge. Page and container dots can be used together.
+- **`selector` option** to choose which elements get a dot.
+- **Theming with CSS custom properties** (`--esd-color`, `--esd-dot-size`, `--esd-dot-gap`, `--esd-right` and more), set on `:root` or `.scroll-indicator-controller`.
+- Transitions are turned off when the user prefers reduced motion.
+- The demo is hosted on GitHub Pages again.
+- Clear console errors when `fixedNav` is true without a `fixedNavId`, or when `container` matches nothing.
+
+### Breaking changes
+
+- The LESS and SCSS files have been removed. Use the CSS file and the custom properties instead.
+- The globals `scrollIndiClicked`, `dotsThrottle`, `dotFixedNavPresent`, `dotFixedNavId`, `dotFixedNavUp`, `dotOffset` and `dotNavHeight` have been removed. Use the returned object instead (e.g. `dots.goTo(i)`).
+- The `indi-mobile` class is no longer added. Labels are hidden on devices that cannot hover with the `(hover: none)` media query.
+- The default styles have been rewritten using custom properties. They look the same, but check any overrides you have still apply.
+
+### Changed
+
+- The source is now in `src/` and `dist/` is built from it with esbuild (`npm run build`).
+
 
 No changes are needed to upgrade from 2.0.x: the options, the `.scroll-indicator-controller` markup and the CSS classes are the same.
 

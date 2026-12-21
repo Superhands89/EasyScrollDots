@@ -1,0 +1,49 @@
+{
+  "name": "easyscrolldots",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Add vertical navigation dots to any page: click a dot to scroll to its section, and the active dot updates as you scroll. No dependencies.",
+  "keywords": [
+    "scroll",
+    "dots",
+    "navigation",
+    "scrollspy",
+    "single-page",
+    "anchor",
+    "vanilla-js"
+  ],
+  "homepage": "https://github.com/Superhands89/EasyScrollDots#readme",
+  "bugs": "https://github.com/Superhands89/EasyScrollDots/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Superhands89/EasyScrollDots.git"
+  },
+  "author": "Superhands89",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "main": "./dist/easyScrollDots.cjs",
+  "module": "./dist/easyScrollDots.esm.js",
+  "types": "./dist/easyScrollDots.d.ts",
+  "style": "./dist/easyScrollDots.css",
+  "exports": {
+    ".": {
+      "types": "./dist/easyScrollDots.d.ts",
+      "import": "./dist/easyScrollDots.esm.js",
+      "require": "./dist/easyScrollDots.cjs"
+    },
+    "./css": "./dist/easyScrollDots.css",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css",
+    "./dist/easyScrollDots.js",
+    "./dist/easyScrollDots.min.js"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
