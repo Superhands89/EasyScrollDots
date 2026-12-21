@@ -1,4 +1,4 @@
-/* Easy Scroll Dots 2.1.0 --- https://github.com/Superhands89/EasyScrollDots
+/* Easy Scroll Dots 3.0.0 --- https://github.com/Superhands89/EasyScrollDots
 * Quickly add anchor points throughout your web page/application and have navigational dots automatically appear
 * in a fixed position on the side of the page. This allows the user to click to scroll though sections of the page,
 * and it updates as they scroll.
@@ -9,246 +9,238 @@
 * or purchase a Single Commercial License at https://gum.co/TdtEX
 * or purchase an Extended Commercial License at https://gum.co/NGfmlw
 */
-
-// a throttle function
-// (no longer used by easyScrollDots itself; kept so that anything relying on the global keeps working)
-function dotsThrottle(func, wait, options) {
-    let context, args, result;
-    let timeout = null;
-    let previous = 0;
-    if (!options) options = {};
-    const later = function () {
-        previous = options.leading === false ? 0 : Date.now();
-        timeout = null;
-        result = func.apply(context, args);
-        if (!timeout) context = args = null;
-    };
-    return function () {
-        const now = Date.now();
-        if (!previous && options.leading === false) previous = now;
-        const remaining = wait - (now - previous);
-        context = this;
-        args = arguments;
-        if (remaining <= 0 || remaining > wait) {
-            if (timeout) {
-                clearTimeout(timeout);
-                timeout = null;
-            }
-            previous = now;
-            result = func.apply(context, args);
-            if (!timeout) context = args = null;
-        } else if (!timeout && options.trailing !== false) {
-            timeout = setTimeout(later, remaining);
-        }
-        return result;
-    };
-};
-
-// global fixed nav and offset options
-let dotFixedNavPresent = false;
-let dotFixedNavId = '';
-let dotFixedNavUp = false;
-let dotOffset = 0;
-let dotNavHeight = 0;
-
-// internal state
-let dotSections = []; // the section elements, in document order
-let dotItems = []; // the dot element for each section (same index)
-let dotController = null;
-let dotScrollHandler = null;
-let dotScrollFrame = null;
-let dotLockedIndex = -1; // dot chosen by a click; scroll tracking pauses until that scroll has finished
-let dotLockTimer = null;
-const dotLockIdleMs = 200; // no scroll events for this long = the click's scroll has finished
-const dotListenerOptions = { passive: true };
-
-// measure the fixed nav each time it is needed, so navs that change height still work
-function dotsMeasureNav(reportMissing) {
-    dotNavHeight = 0;
-    if (dotFixedNavPresent === true) {
-        const dotNavHeightElem = dotFixedNavId ? document.getElementById(dotFixedNavId) : null;
-        if (dotNavHeightElem !== null) {
-            dotNavHeight = dotNavHeightElem.clientHeight;
-        }
-        else if (reportMissing) {
-            console.error('easyScrollDots Error: A fixed navigation ID has been defined, but an element with the corresponding ID cannot be found in the DOM. Check you have spelled the dotFixedNavId correctly.');
-        }
+(() => {
+  // src/easyScrollDots.js
+  var DEFAULTS = {
+    selector: "[data-scroll-indicator-title]",
+    container: null,
+    fixedNav: false,
+    fixedNavId: "",
+    fixedNavUpward: false,
+    offset: 0,
+    onChange: null
+  };
+  var TITLE_ATTR = "data-scroll-indicator-title";
+  var LINE_TOLERANCE = 2;
+  var CLICK_IDLE_MS = 200;
+  var LISTENER_OPTIONS = { passive: true };
+  var instances = /* @__PURE__ */ new Map();
+  function resolveElement(target) {
+    if (!target) return null;
+    if (typeof target === "string") return document.querySelector(target);
+    return target.nodeType === 1 ? target : null;
+  }
+  function prefersReducedMotion() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function isRendered(el) {
+    return el.getClientRects().length > 0;
+  }
+  function createScroller(container) {
+    if (!container) {
+      const doc = document.documentElement;
+      return {
+        target: window,
+        root: document,
+        top: () => 0,
+        height: () => window.innerHeight,
+        scrollTop: () => window.pageYOffset,
+        scrollHeight: () => doc.scrollHeight,
+        scrollTo: (top, behavior) => window.scrollTo({ top, left: 0, behavior })
+      };
     }
-    return dotNavHeight;
-}
-
-function dotsSetActive(index) {
-    dotItems.forEach(function (el, i) {
-        el.classList.toggle('active', i === index);
-    });
-}
-
-// the active section is the last one whose top has scrolled past the line (offset + fixed nav),
-// or the last section once the page is scrolled to the bottom
-function dotsUpdateActive() {
-    if (dotLockedIndex !== -1 || !dotSections.length) return;
-
-    const line = dotOffset + 2 + dotsMeasureNav(false);
-    let activeIndex = 0;
-
-    dotSections.forEach(function (section, i) {
-        if (section.getBoundingClientRect().top <= line) {
-            activeIndex = i;
-        }
-    });
-
-    const doc = document.documentElement;
-    const pageScrolls = doc.scrollHeight > window.innerHeight;
-    const atBottom = window.pageYOffset > 0 && Math.ceil(window.pageYOffset + window.innerHeight) >= doc.scrollHeight - 1;
-    if (pageScrolls && atBottom) {
-        activeIndex = dotSections.length - 1;
+    return {
+      target: container,
+      root: container,
+      top: () => container.getBoundingClientRect().top + container.clientTop,
+      height: () => container.clientHeight,
+      scrollTop: () => container.scrollTop,
+      scrollHeight: () => container.scrollHeight,
+      scrollTo: (top, behavior) => container.scrollTo({ top, left: 0, behavior })
+    };
+  }
+  function easyScrollDots(userOptions) {
+    const options = Object.assign({}, DEFAULTS, userOptions || {});
+    const offsetNumber = Number(options.offset);
+    const offset = offsetNumber > 0 ? offsetNumber : 0;
+    const fixedNav = options.fixedNav === true;
+    const fixedNavId = typeof options.fixedNavId === "string" ? options.fixedNavId : "";
+    const fixedNavUpward = options.fixedNavUpward === true;
+    const onChange = typeof options.onChange === "function" ? options.onChange : null;
+    let container = null;
+    if (options.container) {
+      container = resolveElement(options.container);
+      if (!container) {
+        console.error("easyScrollDots Error: The container option was set, but no matching element can be found in the DOM.");
+        return null;
+      }
     }
-
-    dotsSetActive(activeIndex);
-}
-
-function dotsReleaseLock() {
-    const lockedSection = dotSections[dotLockedIndex];
-    dotLockTimer = null;
-    dotLockedIndex = -1;
-
-    // keep the clicked dot active while its section is on screen (e.g. a short section at the bottom of the page)
-    if (lockedSection) {
+    const scroller = createScroller(container);
+    const existing = instances.get(scroller.target);
+    if (existing) existing.destroy();
+    if (fixedNav && !fixedNavId) {
+      console.error("easyScrollDots Error: fixedNav is true, but no fixedNavId has been given.");
+    } else if (fixedNav && !document.getElementById(fixedNavId)) {
+      console.error("easyScrollDots Error: A fixed navigation ID has been defined, but an element with the corresponding ID cannot be found in the DOM. Check you have spelled the fixedNavId correctly.");
+    }
+    let sections = [];
+    let dots = [];
+    let controller = null;
+    let activeIndex = -1;
+    let lockedIndex = -1;
+    let lockTimer = null;
+    let frame = null;
+    let destroyed = false;
+    function navHeight() {
+      if (!fixedNav || !fixedNavId) return 0;
+      const nav = document.getElementById(fixedNavId);
+      return nav ? nav.clientHeight : 0;
+    }
+    function setActive(index) {
+      if (index === activeIndex) return;
+      activeIndex = index;
+      dots.forEach(function(dot, i) {
+        dot.classList.toggle("active", i === index);
+      });
+      if (onChange && sections[index]) onChange(index, sections[index]);
+    }
+    function update() {
+      if (lockedIndex !== -1 || !sections.length) return;
+      const line = scroller.top() + offset + LINE_TOLERANCE + navHeight();
+      let index = 0;
+      sections.forEach(function(section, i) {
+        if (section.getBoundingClientRect().top <= line) index = i;
+      });
+      const scrollTop = scroller.scrollTop();
+      const viewHeight = scroller.height();
+      const scrollHeight = scroller.scrollHeight();
+      if (scrollHeight > viewHeight && scrollTop > 0 && Math.ceil(scrollTop + viewHeight) >= scrollHeight - 1) {
+        index = sections.length - 1;
+      }
+      setActive(index);
+    }
+    function position() {
+      if (!container || !controller) return;
+      const rect = container.getBoundingClientRect();
+      const visibleTop = Math.max(rect.top, 0);
+      const visibleBottom = Math.min(rect.bottom, window.innerHeight);
+      const contentRight = rect.left + container.clientLeft + container.clientWidth;
+      controller.style.visibility = visibleBottom > visibleTop ? "" : "hidden";
+      controller.style.setProperty("--esd-contained-top", (visibleTop + visibleBottom) / 2 + "px");
+      controller.style.setProperty("--esd-contained-right", document.documentElement.clientWidth - contentRight + "px");
+    }
+    function releaseLock() {
+      const lockedSection = sections[lockedIndex];
+      lockTimer = null;
+      lockedIndex = -1;
+      if (lockedSection) {
         const rect = lockedSection.getBoundingClientRect();
-        if (rect.bottom > 0 && rect.top < window.innerHeight) return;
+        const viewTop = scroller.top();
+        if (rect.bottom > viewTop && rect.top < viewTop + scroller.height()) return;
+      }
+      update();
     }
-    dotsUpdateActive();
-}
-
-function dotsRestartLockTimer() {
-    clearTimeout(dotLockTimer);
-    dotLockTimer = setTimeout(dotsReleaseLock, dotLockIdleMs);
-}
-
-function dotsPrefersReducedMotion() {
-    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function dotsScrollToSection(section) {
-    const currentY = window.pageYOffset;
-    let target = currentY + section.getBoundingClientRect().top - dotOffset;
-    const navHeight = dotsMeasureNav(false);
-
-    if (navHeight !== 0) {
-        // a nav that is only sticky on upward scroll will be showing when we arrive only if we are scrolling up
-        if (dotFixedNavUp !== true || target < currentY) {
-            target -= navHeight;
-        }
+    function restartLock() {
+      clearTimeout(lockTimer);
+      lockTimer = setTimeout(releaseLock, CLICK_IDLE_MS);
     }
-
-    const index = dotSections.indexOf(section);
-    if (index !== -1) {
-        dotLockedIndex = index;
-        dotsSetActive(index);
-        dotsRestartLockTimer();
+    function goTo(target) {
+      const index = typeof target === "number" ? target : sections.indexOf(target);
+      const section = sections[index];
+      if (!section || destroyed) return;
+      const currentTop = scroller.scrollTop();
+      let top = currentTop + section.getBoundingClientRect().top - scroller.top() - offset;
+      const nav = navHeight();
+      if (nav !== 0 && (!fixedNavUpward || top < currentTop)) {
+        top -= nav;
+      }
+      lockedIndex = index;
+      setActive(index);
+      restartLock();
+      scroller.scrollTo(Math.max(0, top), prefersReducedMotion() ? "auto" : "smooth");
     }
-
-    window.scrollTo({
-        top: Math.max(0, target),
-        left: 0,
-        behavior: dotsPrefersReducedMotion() ? 'auto' : 'smooth'
-    });
-}
-
-function dotsTeardown() {
-    if (dotScrollHandler) {
-        window.removeEventListener('scroll', dotScrollHandler, dotListenerOptions);
-        window.removeEventListener('resize', dotScrollHandler, dotListenerOptions);
-        dotScrollHandler = null;
-    }
-    if (dotScrollFrame !== null) {
-        window.cancelAnimationFrame(dotScrollFrame);
-        dotScrollFrame = null;
-    }
-    clearTimeout(dotLockTimer);
-    dotLockTimer = null;
-    dotLockedIndex = -1;
-    if (dotController && dotController.parentNode) {
-        dotController.parentNode.removeChild(dotController);
-    }
-    dotController = null;
-    dotSections = [];
-    dotItems = [];
-}
-
-// scroll indicator controller
-// can be called again (e.g. after sections are added, removed, shown or hidden) to rebuild the dots
-function easyScrollDots(dotfixedOptions) {
-    const options = dotfixedOptions || {};
-    const offset = Number(options.offset);
-
-    dotFixedNavPresent = options.fixedNav === true;
-    dotFixedNavId = typeof options.fixedNavId === 'string' ? options.fixedNavId : '';
-    dotFixedNavUp = options.fixedNavUpward === true;
-    dotOffset = offset > 0 ? offset : 0;
-
-    dotsTeardown();
-
-    if (dotFixedNavPresent === true && dotFixedNavId.length) {
-        // there is a fixed nav and its id has been defined
-        dotsMeasureNav(true);
-    }
-
-    // sections that are hidden (display: none on them or an ancestor) get no dot
-    dotSections = Array.prototype.filter.call(document.querySelectorAll('[data-scroll-indicator-title]'), function (el) {
-        return el.getClientRects().length > 0;
-    });
-
-    if (!dotSections.length) return;
-
-    dotController = document.createElement('div');
-    dotController.className = 'scroll-indicator-controller';
-    if ((typeof window.orientation !== "undefined") || (navigator.userAgent.indexOf('IEMobile') !== -1)) { dotController.classList.add('indi-mobile'); }
-
-    dotItems = dotSections.map(function (section) {
-        const scrollIndiTitle = section.getAttribute('data-scroll-indicator-title');
-        const dot = document.createElement('div');
-        const label = document.createElement('span');
-
-        dot.setAttribute('data-indi-controller-id', scrollIndiTitle);
-        label.textContent = scrollIndiTitle;
-        dot.appendChild(label);
-        dot.appendChild(document.createElement('div'));
-        dot.addEventListener('click', function () {
-            dotsScrollToSection(section);
+    function onScroll() {
+      if (lockedIndex !== -1) {
+        restartLock();
+      } else if (frame === null) {
+        frame = window.requestAnimationFrame(function() {
+          frame = null;
+          update();
         });
-        dotController.appendChild(dot);
-        return dot;
-    });
-
-    document.body.appendChild(dotController);
-
-    dotScrollHandler = function () {
-        if (dotLockedIndex !== -1) {
-            dotsRestartLockTimer();
-            return;
-        }
-        if (dotScrollFrame === null) {
-            dotScrollFrame = window.requestAnimationFrame(function () {
-                dotScrollFrame = null;
-                dotsUpdateActive();
-            });
-        }
-    };
-
-    window.addEventListener('scroll', dotScrollHandler, dotListenerOptions);
-    window.addEventListener('resize', dotScrollHandler, dotListenerOptions);
-
-    dotsUpdateActive();
-};
-
-// kept for backwards compatibility: scrolls to the first section with this title
-function scrollIndiClicked(indiId) {
-    const sections = document.querySelectorAll('[data-scroll-indicator-title]');
-    for (let i = 0; i < sections.length; i++) {
-        if (sections[i].getAttribute('data-scroll-indicator-title') === indiId) {
-            dotsScrollToSection(sections[i]);
-            return;
-        }
+      }
+      if (container) position();
     }
-};
+    function onResize() {
+      if (container) position();
+      if (lockedIndex === -1) update();
+    }
+    function build() {
+      if (controller && controller.parentNode) controller.parentNode.removeChild(controller);
+      controller = null;
+      dots = [];
+      activeIndex = -1;
+      sections = Array.prototype.filter.call(scroller.root.querySelectorAll(options.selector), isRendered);
+      if (!sections.length) return;
+      controller = document.createElement("div");
+      controller.className = "scroll-indicator-controller" + (container ? " indi-contained" : "");
+      dots = sections.map(function(section) {
+        const title = section.getAttribute(TITLE_ATTR) || "";
+        const dot = document.createElement("div");
+        const label = document.createElement("span");
+        dot.setAttribute("data-indi-controller-id", title);
+        label.textContent = title;
+        dot.appendChild(label);
+        dot.appendChild(document.createElement("div"));
+        dot.addEventListener("click", function() {
+          goTo(section);
+        });
+        controller.appendChild(dot);
+        return dot;
+      });
+      document.body.appendChild(controller);
+      position();
+      update();
+    }
+    function refresh() {
+      if (destroyed) return;
+      clearTimeout(lockTimer);
+      lockTimer = null;
+      lockedIndex = -1;
+      build();
+    }
+    function destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      scroller.target.removeEventListener("scroll", onScroll, LISTENER_OPTIONS);
+      window.removeEventListener("resize", onResize, LISTENER_OPTIONS);
+      if (container) window.removeEventListener("scroll", onScroll, LISTENER_OPTIONS);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      clearTimeout(lockTimer);
+      if (controller && controller.parentNode) controller.parentNode.removeChild(controller);
+      controller = null;
+      sections = [];
+      dots = [];
+      if (instances.get(scroller.target) === instance) instances.delete(scroller.target);
+    }
+    const instance = {
+      refresh,
+      destroy,
+      goTo,
+      get activeIndex() {
+        return activeIndex;
+      },
+      get sections() {
+        return sections.slice();
+      }
+    };
+    instances.set(scroller.target, instance);
+    scroller.target.addEventListener("scroll", onScroll, LISTENER_OPTIONS);
+    window.addEventListener("resize", onResize, LISTENER_OPTIONS);
+    if (container) window.addEventListener("scroll", onScroll, LISTENER_OPTIONS);
+    build();
+    return instance;
+  }
+
+  // src/browser.js
+  window.easyScrollDots = easyScrollDots;
+})();
