@@ -1,6 +1,6 @@
 {
   "name": "easyscrolldots",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "description": "Add vertical navigation dots to any page: click a dot to scroll to its section, and the active dot updates as you scroll. No dependencies.",
   "keywords": [

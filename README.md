@@ -21,17 +21,17 @@
 
 ```html
 <!-- CSS for Easy Scroll Dots, inside your head tag -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Superhands89/EasyScrollDots@3.0.0/dist/easyScrollDots.min.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Superhands89/EasyScrollDots@3.1.0/dist/easyScrollDots.min.css" />
 
 <!-- JS for Easy Scroll Dots, before the closing body tag -->
-<script src="https://cdn.jsdelivr.net/gh/Superhands89/EasyScrollDots@3.0.0/dist/easyScrollDots.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/Superhands89/EasyScrollDots@3.1.0/dist/easyScrollDots.min.js"></script>
 ```
 
 <p>For a module, import <code>easyScrollDots.esm.js</code> instead:</p>
 
 ```html
 <script type="module">
-  import { easyScrollDots } from 'https://cdn.jsdelivr.net/gh/Superhands89/EasyScrollDots@3.0.0/dist/easyScrollDots.esm.js';
+  import { easyScrollDots } from 'https://cdn.jsdelivr.net/gh/Superhands89/EasyScrollDots@3.1.0/dist/easyScrollDots.esm.js';
   easyScrollDots();
 </script>
 ```
@@ -112,6 +112,8 @@ easyScrollDots({
 <p>The height of the fixed nav is measured each time it is needed, so navs that change height (for example on smaller screens, or when they shrink on scroll) are handled. If <code>'fixedNavUpward'</code> is true, the nav's height is only allowed for when a dot above the current position is clicked, because that is the only time the nav will be showing when the page arrives.</p>
 
 <p>If the user has turned on reduced motion in their operating system, clicking a dot jumps straight to the section instead of smooth scrolling.</p>
+
+<p><strong>Lazy-loaded images and other layout changes</strong> are handled automatically. If images load (or anything else changes height) while the page is scrolling to a section, easyScrollDots keeps aiming at the section's new position so it still lands in the right place. If the user scrolls away themselves part-way, it stops steering.</p>
 
 ## Methods
 
