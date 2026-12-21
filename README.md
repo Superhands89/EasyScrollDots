@@ -7,16 +7,18 @@
 # Browser/OS Support
 
 <ul>
-  <li><strong>Windows/Mac: </strong> Chrome &#10004; FF &#10004; Edge &#10004; IE 11 &#10004; Opera &#10004;</li>
+  <li><strong>Windows/Mac: </strong> Chrome &#10004; FF &#10004; Edge &#10004; Safari &#10004; Opera &#10004;</li>
   <li><strong>Android/IOS: </strong> Chrome &#10004; FF &#10004; Safari &#10004;</li>
 </ul>
-<p><em>Note: Easy Scroll Dots is vanilla and has no dependencies in order to work on latest Edge, Chrome, Firefox and Safari.</em></p> 
+<p><em>Note: Easy Scroll Dots is vanilla JavaScript with no dependencies. It supports current versions of Chrome, Edge, Firefox, Safari and Opera. Internet Explorer is not supported.</em></p>
+
+<p>See <a href="CHANGELOG.md">CHANGELOG.md</a> for what has changed in each version.</p>
 
 # Installation
 
 ## Including Files
 
-<p>Download the lastest release and find the files in the dist folder.</p>
+<p>Download the latest release and find the files in the dist folder.</p>
 
 ```html
 <!-- CSS for Easy Scroll Dots -->
@@ -46,11 +48,11 @@ data-scroll-indicator-title="Hello World"
 </div>
 ```
 
-<p><strong>Update "Hello World" to represent the title for that section of the page.</p>
+<p><strong>Update "Hello World" to represent the title for that section of the page.</strong> The title is shown next to the dot when it is hovered. Any text can be used, including quotes and apostrophes, and two sections can share the same title.</p>
 
 ### Initialise
 
-<p>Add the following function call somewhere in your javaScript AFTER the easyScrollDots.min.js file has been loaded...</p>
+<p>Add the following function call somewhere in your JavaScript AFTER the easyScrollDots.min.js file has been loaded...</p>
 
 ```javascript
 easyScrollDots({
@@ -73,6 +75,16 @@ easyScrollDots({
   'offset': 30 // Set to the amount of pixels you wish to offset the scroll amount by (any positive number).
 });
 ```
+
+<p>All options are optional. Any you leave out use the defaults shown in the <strong>Initialise</strong> example above, so <code>easyScrollDots()</code> on its own works for a page without a fixed nav.</p>
+
+<p>The height of the fixed nav is measured each time it is needed, so navs that change height (for example on smaller screens, or when they shrink on scroll) are handled. If <code>'fixedNavUpward'</code> is true, the nav's height is only allowed for when a dot above the current position is clicked, because that is the only time the nav will be showing when the page arrives.</p>
+
+<p>If the user has turned on reduced motion in their operating system, clicking a dot jumps straight to the section instead of smooth scrolling.</p>
+
+## Rebuilding the dots
+
+<p>If sections are added, removed, shown or hidden after the page loads, call <code>easyScrollDots()</code> again with the same options. The existing dots are removed and rebuilt. Sections that are hidden (<code>display: none</code> on the section or a parent) do not get a dot.</p>
 
 ## Assumptions & Prerequisites
 
