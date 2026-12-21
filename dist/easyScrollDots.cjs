@@ -1,4 +1,4 @@
-/* Easy Scroll Dots 3.0.0 --- https://github.com/Superhands89/EasyScrollDots
+/* Easy Scroll Dots 3.1.0 --- https://github.com/Superhands89/EasyScrollDots
 * Quickly add anchor points throughout your web page/application and have navigational dots automatically appear
 * in a fixed position on the side of the page. This allows the user to click to scroll though sections of the page,
 * and it updates as they scroll.
@@ -46,6 +46,8 @@ var DEFAULTS = {
 var TITLE_ATTR = "data-scroll-indicator-title";
 var LINE_TOLERANCE = 2;
 var CLICK_IDLE_MS = 200;
+var MAX_END_CORRECTIONS = 3;
+var SCROLL_KEYS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " ", "Spacebar"];
 var LISTENER_OPTIONS = { passive: true };
 var instances = /* @__PURE__ */ new Map();
 function resolveElement(target) {
@@ -112,8 +114,10 @@ function easyScrollDots(userOptions) {
   let activeIndex = -1;
   let lockedIndex = -1;
   let lockTimer = null;
+  let pending = null;
   let frame = null;
   let destroyed = false;
+  const resizeObserver = typeof window.ResizeObserver === "function" ? new window.ResizeObserver(onLayoutChange) : null;
   function navHeight() {
     if (!fixedNav || !fixedNavId) return 0;
     const nav = document.getElementById(fixedNavId);
@@ -152,7 +156,65 @@ function easyScrollDots(userOptions) {
     controller.style.setProperty("--esd-contained-top", (visibleTop + visibleBottom) / 2 + "px");
     controller.style.setProperty("--esd-contained-right", document.documentElement.clientWidth - contentRight + "px");
   }
+  function scrollBehavior() {
+    return prefersReducedMotion() ? "auto" : "smooth";
+  }
+  function targetTop(section, subtractNav) {
+    let top = scroller.scrollTop() + section.getBoundingClientRect().top - scroller.top() - offset;
+    if (subtractNav) top -= navHeight();
+    const maxTop = scroller.scrollHeight() - scroller.height();
+    return Math.max(0, Math.min(top, maxTop));
+  }
+  function reaim() {
+    if (!pending) return;
+    if (!pending.section.isConnected) {
+      pending = null;
+      return;
+    }
+    const top = targetTop(pending.section, pending.subtractNav);
+    if (Math.abs(top - pending.aimedTop) > 1) {
+      pending.aimedTop = top;
+      scroller.scrollTo(top, scrollBehavior());
+    }
+  }
+  function cancelPending() {
+    if (lockedIndex === -1) return;
+    pending = null;
+    clearTimeout(lockTimer);
+    lockTimer = null;
+    lockedIndex = -1;
+    scheduleUpdate();
+  }
+  function onUserInput() {
+    if (pending) pending.userTouched = true;
+  }
+  function onKeyDown(event) {
+    if (SCROLL_KEYS.indexOf(event.key) !== -1) onUserInput();
+  }
+  function followPending() {
+    if (!pending) return true;
+    const now = scroller.scrollTop();
+    const towards = pending.aimedTop - pending.lastTop;
+    const moved = now - pending.lastTop;
+    pending.lastTop = now;
+    if (pending.userTouched && Math.abs(moved) > 1 && (towards === 0 || moved > 0 !== towards > 0)) {
+      cancelPending();
+      return false;
+    }
+    return true;
+  }
   function releaseLock() {
+    if (pending && !pending.userTouched && pending.section.isConnected) {
+      const top = targetTop(pending.section, pending.subtractNav);
+      if (Math.abs(top - scroller.scrollTop()) > 1 && pending.corrections < MAX_END_CORRECTIONS) {
+        pending.corrections++;
+        pending.aimedTop = top;
+        restartLock();
+        scroller.scrollTo(top, scrollBehavior());
+        return;
+      }
+    }
+    pending = null;
     const lockedSection = sections[lockedIndex];
     lockTimer = null;
     lockedIndex = -1;
@@ -171,31 +233,64 @@ function easyScrollDots(userOptions) {
     const index = typeof target === "number" ? target : sections.indexOf(target);
     const section = sections[index];
     if (!section || destroyed) return;
-    const currentTop = scroller.scrollTop();
-    let top = currentTop + section.getBoundingClientRect().top - scroller.top() - offset;
-    const nav = navHeight();
-    if (nav !== 0 && (!fixedNavUpward || top < currentTop)) {
-      top -= nav;
-    }
+    const scrollingUp = targetTop(section, false) < scroller.scrollTop();
+    const subtractNav = navHeight() !== 0 && (!fixedNavUpward || scrollingUp);
+    pending = {
+      section,
+      subtractNav,
+      aimedTop: targetTop(section, subtractNav),
+      lastTop: scroller.scrollTop(),
+      userTouched: false,
+      corrections: 0
+    };
     lockedIndex = index;
     setActive(index);
     restartLock();
-    scroller.scrollTo(Math.max(0, top), prefersReducedMotion() ? "auto" : "smooth");
+    scroller.scrollTo(pending.aimedTop, scrollBehavior());
+  }
+  function scheduleUpdate() {
+    if (frame !== null) return;
+    frame = window.requestAnimationFrame(function() {
+      frame = null;
+      update();
+    });
   }
   function onScroll() {
     if (lockedIndex !== -1) {
-      restartLock();
-    } else if (frame === null) {
-      frame = window.requestAnimationFrame(function() {
-        frame = null;
-        update();
-      });
+      if (followPending()) {
+        restartLock();
+        reaim();
+      }
+    } else {
+      scheduleUpdate();
     }
     if (container) position();
   }
   function onResize() {
     if (container) position();
-    if (lockedIndex === -1) update();
+    if (lockedIndex !== -1) reaim();
+    else update();
+  }
+  function onLayoutChange() {
+    if (destroyed) return;
+    if (container) position();
+    if (lockedIndex !== -1) reaim();
+    else scheduleUpdate();
+  }
+  function observeLayout() {
+    if (!resizeObserver) return;
+    resizeObserver.disconnect();
+    sections.forEach(function(section) {
+      resizeObserver.observe(section);
+    });
+    if (container) {
+      resizeObserver.observe(container);
+      Array.prototype.forEach.call(container.children, function(child) {
+        resizeObserver.observe(child);
+      });
+    } else {
+      resizeObserver.observe(document.body);
+    }
   }
   function build() {
     if (controller && controller.parentNode) controller.parentNode.removeChild(controller);
@@ -203,6 +298,7 @@ function easyScrollDots(userOptions) {
     dots = [];
     activeIndex = -1;
     sections = Array.prototype.filter.call(scroller.root.querySelectorAll(options.selector), isRendered);
+    observeLayout();
     if (!sections.length) return;
     controller = document.createElement("div");
     controller.className = "scroll-indicator-controller" + (container ? " indi-contained" : "");
@@ -229,16 +325,22 @@ function easyScrollDots(userOptions) {
     clearTimeout(lockTimer);
     lockTimer = null;
     lockedIndex = -1;
+    pending = null;
     build();
   }
   function destroy() {
     if (destroyed) return;
     destroyed = true;
     scroller.target.removeEventListener("scroll", onScroll, LISTENER_OPTIONS);
+    scroller.target.removeEventListener("wheel", onUserInput, LISTENER_OPTIONS);
+    scroller.target.removeEventListener("touchstart", onUserInput, LISTENER_OPTIONS);
+    window.removeEventListener("keydown", onKeyDown, LISTENER_OPTIONS);
     window.removeEventListener("resize", onResize, LISTENER_OPTIONS);
     if (container) window.removeEventListener("scroll", onScroll, LISTENER_OPTIONS);
+    if (resizeObserver) resizeObserver.disconnect();
     if (frame !== null) window.cancelAnimationFrame(frame);
     clearTimeout(lockTimer);
+    pending = null;
     if (controller && controller.parentNode) controller.parentNode.removeChild(controller);
     controller = null;
     sections = [];
@@ -258,6 +360,9 @@ function easyScrollDots(userOptions) {
   };
   instances.set(scroller.target, instance);
   scroller.target.addEventListener("scroll", onScroll, LISTENER_OPTIONS);
+  scroller.target.addEventListener("wheel", onUserInput, LISTENER_OPTIONS);
+  scroller.target.addEventListener("touchstart", onUserInput, LISTENER_OPTIONS);
+  window.addEventListener("keydown", onKeyDown, LISTENER_OPTIONS);
   window.addEventListener("resize", onResize, LISTENER_OPTIONS);
   if (container) window.addEventListener("scroll", onScroll, LISTENER_OPTIONS);
   build();

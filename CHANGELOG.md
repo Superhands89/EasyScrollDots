@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.1.0
+
+No changes are needed to upgrade from 3.0.x.
+
+### Fixed
+
+- **Clicking a dot now lands on the section when lazy-loaded images (or anything else) change the page's height during the scroll.** Previously the scroll stopped where the section *was* when the dot was clicked, so on pages with lazy images without `width`/`height` it could stop several sections short. easyScrollDots now re-aims while scrolling and, if needed, makes a final correction when the scroll ends.
+- **The active dot updates when the layout changes without scrolling**, e.g. when an image above the current section finishes loading.
+- In container mode, the dots now re-centre when the container itself changes size, not only when the window does.
+
+### Changed
+
+- If the user takes over during a click's scroll (wheel, touch or scroll keys) and scrolls away from the section, easyScrollDots stops steering and never pulls them back.
+
 ## 3.0.0
 
 Pages that include the script with a `<script>` tag and call `easyScrollDots({...})` keep working. See "Breaking changes" if you used the LESS/SCSS files, the old globals, or override the default styles.

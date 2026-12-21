@@ -13,6 +13,8 @@ const DEFAULTS = {
 const TITLE_ATTR = 'data-scroll-indicator-title';
 const LINE_TOLERANCE = 2; // px of rounding slack when deciding whether a section has reached the line
 const CLICK_IDLE_MS = 200; // no scroll events for this long = the scroll started by a click has finished
+const MAX_END_CORRECTIONS = 3; // extra scrolls allowed after a click's scroll finishes short (e.g. lazy images loaded)
+const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'];
 const LISTENER_OPTIONS = { passive: true };
 
 // one set of dots per scroller (the window or a container element); calling again for the same one replaces it
@@ -92,8 +94,11 @@ export function easyScrollDots(userOptions) {
     let activeIndex = -1;
     let lockedIndex = -1; // dot chosen by a click; tracking pauses until that scroll has finished
     let lockTimer = null;
+    let pending = null; // the scroll a click started: { section, subtractNav, aimedTop, corrections }
     let frame = null;
     let destroyed = false;
+    // notices sections (or the page) changing size, e.g. lazy-loaded images arriving
+    const resizeObserver = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(onLayoutChange) : null;
 
     // measured each time it is needed, so navs that change height are handled
     function navHeight() {
@@ -144,7 +149,80 @@ export function easyScrollDots(userOptions) {
         controller.style.setProperty('--esd-contained-right', (document.documentElement.clientWidth - contentRight) + 'px');
     }
 
+    function scrollBehavior() {
+        return prefersReducedMotion() ? 'auto' : 'smooth';
+    }
+
+    // where the scroller must be for the section to sit at the line, worked out from the layout right now
+    function targetTop(section, subtractNav) {
+        let top = scroller.scrollTop() + section.getBoundingClientRect().top - scroller.top() - offset;
+        if (subtractNav) top -= navHeight();
+        const maxTop = scroller.scrollHeight() - scroller.height();
+        return Math.max(0, Math.min(top, maxTop));
+    }
+
+    // if the layout has changed since a click's scroll started (e.g. images loaded), aim at the section's new position
+    function reaim() {
+        if (!pending) return;
+        if (!pending.section.isConnected) {
+            pending = null;
+            return;
+        }
+        const top = targetTop(pending.section, pending.subtractNav);
+        if (Math.abs(top - pending.aimedTop) > 1) {
+            pending.aimedTop = top;
+            scroller.scrollTo(top, scrollBehavior());
+        }
+    }
+
+    // the user has taken over scrolling: stop steering towards the clicked section
+    function cancelPending() {
+        if (lockedIndex === -1) return;
+        pending = null;
+        clearTimeout(lockTimer);
+        lockTimer = null;
+        lockedIndex = -1;
+        scheduleUpdate();
+    }
+
+    // wheel, touch or scroll keys during a click's scroll: from now on, stop steering as soon as
+    // the page moves away from the section, and never correct the position at the end
+    function onUserInput() {
+        if (pending) pending.userTouched = true;
+    }
+
+    function onKeyDown(event) {
+        if (SCROLL_KEYS.indexOf(event.key) !== -1) onUserInput();
+    }
+
+    // called on each scroll event during a click's scroll; returns false if the user has taken over
+    function followPending() {
+        if (!pending) return true;
+        const now = scroller.scrollTop();
+        const towards = pending.aimedTop - pending.lastTop;
+        const moved = now - pending.lastTop;
+        pending.lastTop = now;
+        if (pending.userTouched && Math.abs(moved) > 1 && (towards === 0 || (moved > 0) !== (towards > 0))) {
+            cancelPending();
+            return false;
+        }
+        return true;
+    }
+
     function releaseLock() {
+        // the scroll has finished: if it stopped short (the layout changed after the last re-aim), correct it
+        if (pending && !pending.userTouched && pending.section.isConnected) {
+            const top = targetTop(pending.section, pending.subtractNav);
+            if (Math.abs(top - scroller.scrollTop()) > 1 && pending.corrections < MAX_END_CORRECTIONS) {
+                pending.corrections++;
+                pending.aimedTop = top;
+                restartLock();
+                scroller.scrollTo(top, scrollBehavior());
+                return;
+            }
+        }
+        pending = null;
+
         const lockedSection = sections[lockedIndex];
         lockTimer = null;
         lockedIndex = -1;
@@ -168,37 +246,72 @@ export function easyScrollDots(userOptions) {
         const section = sections[index];
         if (!section || destroyed) return;
 
-        const currentTop = scroller.scrollTop();
-        let top = currentTop + section.getBoundingClientRect().top - scroller.top() - offset;
-        const nav = navHeight();
-
         // a nav that is only sticky while scrolling up will be showing on arrival only if we scroll up
-        if (nav !== 0 && (!fixedNavUpward || top < currentTop)) {
-            top -= nav;
-        }
+        const scrollingUp = targetTop(section, false) < scroller.scrollTop();
+        const subtractNav = navHeight() !== 0 && (!fixedNavUpward || scrollingUp);
 
+        pending = {
+            section: section,
+            subtractNav: subtractNav,
+            aimedTop: targetTop(section, subtractNav),
+            lastTop: scroller.scrollTop(),
+            userTouched: false,
+            corrections: 0
+        };
         lockedIndex = index;
         setActive(index);
         restartLock();
 
-        scroller.scrollTo(Math.max(0, top), prefersReducedMotion() ? 'auto' : 'smooth');
+        scroller.scrollTo(pending.aimedTop, scrollBehavior());
+    }
+
+    function scheduleUpdate() {
+        if (frame !== null) return;
+        frame = window.requestAnimationFrame(function () {
+            frame = null;
+            update();
+        });
     }
 
     function onScroll() {
         if (lockedIndex !== -1) {
-            restartLock();
-        } else if (frame === null) {
-            frame = window.requestAnimationFrame(function () {
-                frame = null;
-                update();
-            });
+            if (followPending()) {
+                restartLock();
+                reaim();
+            }
+        } else {
+            scheduleUpdate();
         }
         if (container) position();
     }
 
     function onResize() {
         if (container) position();
-        if (lockedIndex === -1) update();
+        if (lockedIndex !== -1) reaim();
+        else update();
+    }
+
+    function onLayoutChange() {
+        if (destroyed) return;
+        if (container) position();
+        if (lockedIndex !== -1) reaim();
+        else scheduleUpdate();
+    }
+
+    function observeLayout() {
+        if (!resizeObserver) return;
+        resizeObserver.disconnect();
+        sections.forEach(function (section) {
+            resizeObserver.observe(section);
+        });
+        if (container) {
+            resizeObserver.observe(container);
+            Array.prototype.forEach.call(container.children, function (child) {
+                resizeObserver.observe(child);
+            });
+        } else {
+            resizeObserver.observe(document.body);
+        }
     }
 
     function build() {
@@ -208,6 +321,7 @@ export function easyScrollDots(userOptions) {
         activeIndex = -1;
 
         sections = Array.prototype.filter.call(scroller.root.querySelectorAll(options.selector), isRendered);
+        observeLayout();
         if (!sections.length) return;
 
         controller = document.createElement('div');
@@ -239,6 +353,7 @@ export function easyScrollDots(userOptions) {
         clearTimeout(lockTimer);
         lockTimer = null;
         lockedIndex = -1;
+        pending = null;
         build();
     }
 
@@ -246,10 +361,15 @@ export function easyScrollDots(userOptions) {
         if (destroyed) return;
         destroyed = true;
         scroller.target.removeEventListener('scroll', onScroll, LISTENER_OPTIONS);
+        scroller.target.removeEventListener('wheel', onUserInput, LISTENER_OPTIONS);
+        scroller.target.removeEventListener('touchstart', onUserInput, LISTENER_OPTIONS);
+        window.removeEventListener('keydown', onKeyDown, LISTENER_OPTIONS);
         window.removeEventListener('resize', onResize, LISTENER_OPTIONS);
         if (container) window.removeEventListener('scroll', onScroll, LISTENER_OPTIONS);
+        if (resizeObserver) resizeObserver.disconnect();
         if (frame !== null) window.cancelAnimationFrame(frame);
         clearTimeout(lockTimer);
+        pending = null;
         if (controller && controller.parentNode) controller.parentNode.removeChild(controller);
         controller = null;
         sections = [];
@@ -268,6 +388,9 @@ export function easyScrollDots(userOptions) {
     instances.set(scroller.target, instance);
 
     scroller.target.addEventListener('scroll', onScroll, LISTENER_OPTIONS);
+    scroller.target.addEventListener('wheel', onUserInput, LISTENER_OPTIONS);
+    scroller.target.addEventListener('touchstart', onUserInput, LISTENER_OPTIONS);
+    window.addEventListener('keydown', onKeyDown, LISTENER_OPTIONS);
     window.addEventListener('resize', onResize, LISTENER_OPTIONS);
     if (container) window.addEventListener('scroll', onScroll, LISTENER_OPTIONS); // the page scrolling moves the container
 
